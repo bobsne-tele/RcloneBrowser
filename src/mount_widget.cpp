@@ -88,31 +88,44 @@ void MountWidget::cancel() {
 
 #if defined(Q_OS_MACOS) || defined(Q_OS_FREEBSD)
   QProcess::startDetached("umount", QStringList() << ui.folder->text());
+  mProcess->waitForFinished();
 #else
 #if defined(Q_OS_WIN32)
+  // Ask the mount process to quit through the rclone remote control API.
+  // Newer rclone versions ignore --rc-addr on the "rc" client command,
+  // the client must be pointed at the server with --url.
   QProcess *p = new QProcess();
   QStringList args;
   args << "rc";
   // requires rlone version at least 1.50
   args << "core/quit";
 
-  args << "--rc-addr";
   QString folder = ui.folder->text();
 
   int port_offset = folder[0].toLatin1();
   unsigned short int rclone_rc_port_base = 19000;
   unsigned short int rclone_rc_port = rclone_rc_port_base + port_offset;
-  args << "localhost:" + QVariant(rclone_rc_port).toString();
+
+  args << "--url";
+  args << "http://localhost:" + QVariant(rclone_rc_port).toString() + "/";
 
   UseRclonePassword(p);
   p->start(GetRclone(), args, QIODevice::ReadOnly);
+  p->waitForFinished(10000);
+  p->deleteLater();
+
+  // If the mount process is still alive after the rc call (rc refused or
+  // not reachable), fall back to terminating it so the drive is released.
+  if (!mProcess->waitForFinished(8000)) {
+    mProcess->kill();
+    mProcess->waitForFinished(5000);
+  }
 #else
   QProcess::startDetached("fusermount", QStringList()
                                             << "-u" << ui.folder->text());
-#endif
-#endif
-
   mProcess->waitForFinished();
+#endif
+#endif
 
   emit closed();
 }

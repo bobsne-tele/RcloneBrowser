@@ -1,0 +1,64 @@
+name: Build RcloneBrowser Win
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            qt_arch: win64_msvc2019_64
+            vc_arch: x64
+          - arch: x86
+            qt_arch: win32_msvc2019
+            vc_arch: x86
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Qt 5.15.2 (${{ matrix.arch }})
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '5.15.2'
+          host: windows
+          target: desktop
+          arch: ${{ matrix.qt_arch }}
+          cache: true
+
+      - name: MSVC environment (${{ matrix.vc_arch }})
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.vc_arch }}
+
+      - name: Configure
+        shell: pwsh
+        run: |
+          cmake -S . -B build -G "NMake Makefiles" `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR"
+
+      - name: Build
+        shell: pwsh
+        run: cmake --build build
+
+      - name: Collect and deploy Qt runtime
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Path build -Recurse -Filter "rclone-browser.exe" | Select-Object -First 1
+          if (-not $exe) { throw "rclone-browser.exe not found" }
+          Write-Host "Found: $($exe.FullName)"
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item $exe.FullName dist\
+          & "$env:QT_ROOT_DIR\bin\windeployqt.exe" --release --compiler-runtime "dist\rclone-browser.exe"
+          Compress-Archive -Path dist\* -DestinationPath "RcloneBrowser-win7-${{ matrix.arch }}.zip"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RcloneBrowser-win-${{ matrix.arch }}
+          path: RcloneBrowser-win7-${{ matrix.arch }}.zip

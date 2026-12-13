@@ -355,7 +355,11 @@ MainWindow::MainWindow() {
   mSystemTray.setContextMenu(trayMenu);
 
   mStatusMessage = new QLabel();
-  ui.statusBar->addWidget(mStatusMessage);
+  // Long rclone version/path text must not force the window width:
+  // ignore the text size hint so the window can be made narrower.
+  mStatusMessage->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+  mStatusMessage->setMinimumWidth(1);
+  ui.statusBar->addWidget(mStatusMessage, 1);
   ui.statusBar->setStyleSheet("QStatusBar::item { border: 0; }");
 
   QTimer::singleShot(0, ui.remotes, SLOT(setFocus()));
@@ -488,6 +492,9 @@ void MainWindow::rcloneGetVersion() {
          }
 #endif
 #endif
+
+          // full text is shown on mouse hover when the label is cut off
+          mStatusMessage->setToolTip(mStatusMessage->text());
 
           rcloneListRemotes();
         } else {
